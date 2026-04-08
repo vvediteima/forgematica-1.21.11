@@ -206,6 +206,17 @@ public abstract class MixinWorldRenderer
 		LitematicaRenderer.getInstance().onEndFrame();
 	}
 
+    @Inject(method = "renderLevel", at = @At("TAIL"))
+    private void litematica_onRenderLevelTail(GraphicsResourceAllocator allocator, DeltaTracker tickCounter,
+                                              boolean renderBlockOutline, Camera camera, Matrix4f matrix4f,
+                                              Matrix4f projectionMatrix, Matrix4f matrix4f2,
+                                              GpuBufferSlice gpuBufferSlice, Vector4f vector4f, boolean bl,
+                                              CallbackInfo ci)
+    {
+        this.litematica$prepareProfiler();
+        LitematicaRenderer.getInstance().piecewiseRenderOverlay(matrix4f, projectionMatrix, this.profiler);
+    }
+
 	@Inject(method = "close", at = @At("TAIL"))
 	private void litematica_onClose(CallbackInfo ci)
 	{

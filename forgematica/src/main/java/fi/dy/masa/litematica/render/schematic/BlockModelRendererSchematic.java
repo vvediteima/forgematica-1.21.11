@@ -257,11 +257,25 @@ public class BlockModelRendererSchematic
 	public static boolean shouldRenderModelSide(BlockAndTintGetter worldIn, BlockState stateIn, BlockPos posIn,
 	                                            Direction side, boolean cull, BlockPos mutable)
     {
-//		if (!cull) return true;
-        return (DataManager.getRenderLayerRange().isPositionAtRenderEdgeOnSide(posIn, side) ||
-		        Configs.Visuals.RENDER_BLOCKS_AS_TRANSLUCENT.getBooleanValue() &&
-		        (Configs.Visuals.RENDER_TRANSLUCENT_INNER_SIDES.getBooleanValue())) ||
-		        Block.shouldRenderFace(stateIn, worldIn.getBlockState(mutable), side);
+		BlockState neighborState = worldIn.getBlockState(mutable);
+
+		if (DataManager.getRenderLayerRange().isPositionAtRenderEdgeOnSide(posIn, side))
+		{
+			return true;
+		}
+
+		if (Configs.Visuals.RENDER_BLOCKS_AS_TRANSLUCENT.getBooleanValue() &&
+		    Configs.Visuals.RENDER_TRANSLUCENT_INNER_SIDES.getBooleanValue())
+		{
+			return true;
+		}
+
+		if (!neighborState.equals(stateIn))
+		{
+			return true;
+		}
+
+		return Block.shouldRenderFace(stateIn, neighborState, side);
 	}
 
     private void renderQuadsFlat(BlockAndTintGetter world, BlockState state, BlockPos pos,

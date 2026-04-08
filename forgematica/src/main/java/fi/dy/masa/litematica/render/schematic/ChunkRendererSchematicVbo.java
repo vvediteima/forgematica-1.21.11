@@ -667,6 +667,8 @@ public class ChunkRendererSchematicVbo implements AutoCloseable
         // Schematic has a block, client has air
         if (clientHasAir || (stateSchematic != stateClient && Configs.Visuals.RENDER_COLLIDING_SCHEMATIC_BLOCKS.getBooleanValue()))
         {
+            boolean renderGhostBlock = this.shouldRenderGhostBlock(pos, stateSchematic, stateClient);
+
             if (stateSchematic.hasBlockEntity())
             {
 //                this.addBlockEntity(pos, data, tileEntities);
@@ -680,7 +682,8 @@ public class ChunkRendererSchematicVbo implements AutoCloseable
             FluidState fluidState = stateSchematic.getFluidState();
 
             if (!fluidState.isEmpty() &&
-                Configs.Visuals.ENABLE_SCHEMATIC_FLUIDS.getBooleanValue())
+                Configs.Visuals.ENABLE_SCHEMATIC_FLUIDS.getBooleanValue() &&
+                renderGhostBlock)
             {
                 this.getProfiler().popPush("render_build_fluids");
                 ChunkSectionLayer layer = ItemBlockRenderTypes.getRenderLayer(fluidState);
@@ -700,7 +703,7 @@ public class ChunkRendererSchematicVbo implements AutoCloseable
                 ((IBufferBuilderPatch) bufferSchematic).litematica$setOffsetY(0.0F);
             }
 
-            if (stateSchematic.getRenderShape() != RenderShape.INVISIBLE)
+            if (stateSchematic.getRenderShape() != RenderShape.INVISIBLE && renderGhostBlock)
             {
                 this.getProfiler().popPush("render_build_blocks");
                 ChunkSectionLayer layer = translucent ? ChunkSectionLayer.TRANSLUCENT : ItemBlockRenderTypes.getChunkRenderType(stateSchematic);
@@ -744,6 +747,37 @@ public class ChunkRendererSchematicVbo implements AutoCloseable
         }
 
         this.getProfiler().pop();
+    }
+
+    private boolean shouldRenderGhostBlock(BlockPos posIn, BlockState stateSchematic, BlockState stateClient)
+    {
+        if (stateSchematic.isAir() || stateClient.isAir() == false)
+        {
+            return true;
+        }
+
+        if (Configs.Visuals.RENDER_BLOCKS_AS_TRANSLUCENT.getBooleanValue() == false)
+        {
+            return true;
+        }
+
+        for (Direction side : fi.dy.masa.malilib.util.position.PositionUtils.ALL_DIRECTIONS)
+        {
+            if (DataManager.getRenderLayerRange().isPositionAtRenderEdgeOnSide(posIn, side))
+            {
+                return true;
+            }
+
+            BlockPos adjPos = posIn.relative(side);
+            BlockState adjStateSchematic = this.schematicWorldView.getBlockState(adjPos);
+
+            if (adjStateSchematic.isAir() || Block.shouldRenderFace(stateSchematic, adjStateSchematic, side))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private boolean shouldCullOverlayPos(BlockPos posIn, BlockState stateSchematic, BlockState stateClient)
@@ -899,7 +933,6 @@ public class ChunkRendererSchematicVbo implements AutoCloseable
         if (Configs.Visuals.SCHEMATIC_OVERLAY_ENABLE_OUTLINES.getBooleanValue())
         {
             this.getProfiler().push("overlay_outlines");
-            useDefault = false;
             overlayType = OverlayRenderType.OUTLINE;
             BufferBuilder bufferOverlayOutlines = this.builderCache.getBufferByOverlay(overlayType, allocators);
 
@@ -910,111 +943,9 @@ public class ChunkRendererSchematicVbo implements AutoCloseable
             }
 
             Color4f overlayColor = new Color4f(this.overlayColor.r, this.overlayColor.g, this.overlayColor.b, 1f);
-	        float lineWidth = 1.0f;
-
-            this.getProfiler().popPush("cull_inner_sides");
-            if (Configs.Visuals.OVERLAY_REDUCED_INNER_SIDES.getBooleanValue())
-            {
-                OverlayType[][][] adjTypes = new OverlayType[3][3][3];
-                BlockPos.MutableBlockPos posMutable = new BlockPos.MutableBlockPos();
-
-                for (int y = 0; y <= 2; ++y)
-                {
-                    for (int z = 0; z <= 2; ++z)
-                    {
-                        for (int x = 0; x <= 2; ++x)
-                        {
-                            if (x != 1 || y != 1 || z != 1)
-                            {
-                                posMutable.set(pos.getX() + x - 1, pos.getY() + y - 1, pos.getZ() + z - 1);
-                                BlockState adjStateSchematic = this.schematicWorldView.getBlockState(posMutable);
-                                BlockState adjStateClient    = this.clientWorldView.getBlockState(posMutable);
-                                adjTypes[x][y][z] = this.getOverlayType(adjStateSchematic, adjStateClient);
-                            }
-                            else
-                            {
-                                adjTypes[x][y][z] = type;
-                            }
-                        }
-                    }
-                }
-
-                //this.getProfiler().swap("cull");
-                /*
-                for (int i = 0; i < 6; ++i)
-                {
-                    Direction side = fi.dy.masa.malilib.util.position.PositionUtils.ALL_DIRECTIONS[i];
-                    posMutable.set(pos.getX() + side.getOffsetX(), pos.getY() + side.getOffsetY(), pos.getZ() + side.getOffsetZ());
-                    BlockState adjStateSchematic = this.schematicWorldView.getBlockState(posMutable);
-                    BlockState adjStateClient = this.clientWorldView.getBlockState(posMutable);
-                    OverlayType typeAdj = this.getOverlayType(adjStateSchematic, adjStateClient);
-                 */
-
-                // FIXME --> this is quite broken / laggy (Why?)
-                // Only render the model-based outlines or sides for missing blocks
-                if (missing && Configs.Visuals.SCHEMATIC_OVERLAY_MODEL_OUTLINE.getBooleanValue())
-                {
-                    // FIXME: how to implement this correctly here... >_>
-                    if (stateSchematic.canOcclude())
-                    {
-                        useDefault = true;
-                    }
-                    else
-                    {
-//                        this.getProfiler().swap("model");
-                        /*
-                        if (type.getRenderPriority() > typeAdj.getRenderPriority())
-                        {
-                         */
-
-                        this.getProfiler().popPush("render_model_batched");
-                        List<BlockModelPart> modelParts = this.worldRenderer.getModelParts(relPos, stateSchematic, this.rand);
-
-                        if (RenderUtils.hasQuads(modelParts))
-                        {
-                            //RenderUtils.renderModelQuadOutlines(bakedModel, stateSchematic, relPos, side, overlayColor, 0, bufferOverlayOutlines);
-                            RenderUtils.drawDebugBlockModelOutlinesBatched(modelParts, stateSchematic, relPos, overlayColor, 0, lineWidth, bufferOverlayOutlines);
-                        }
-                        else { useDefault = true; }
-                    }
-                }
-                else
-                {
-                    this.getProfiler().popPush("render_reduced_edges");
-                    this.renderOverlayReducedEdges(pos, adjTypes, type, lineWidth, bufferOverlayOutlines);
-                    //RenderUtils.drawBlockBoundingBoxOutlinesBatchedLines(pos, relPos, overlayColor, 0, bufferOverlayOutlines);
-                }
-            }
-            else
-            {
-                this.getProfiler().popPush("render_fallback");
-                // Only render the model-based outlines or sides for missing blocks
-                if (missing && Configs.Visuals.SCHEMATIC_OVERLAY_MODEL_OUTLINE.getBooleanValue())
-                {
-                    this.getProfiler().popPush("render_model_batched");
-                    List<BlockModelPart> modelParts = this.worldRenderer.getModelParts(relPos, stateSchematic, this.rand);
-
-                    if (RenderUtils.hasQuads(modelParts))
-                    {
-                        RenderUtils.drawDebugBlockModelOutlinesBatched(modelParts, stateSchematic, relPos, overlayColor, 0, lineWidth, bufferOverlayOutlines);
-                    }
-                    else { useDefault = true; }
-                }
-                else { useDefault = true; }
-            }
-
-            if (useDefault)
-            {
-                try
-                {
-                    this.getProfiler().popPush("render_batched_box");
-//                    LOGGER.warn("renderOverlay: Batched Default Box Outlines -->");
-//                    fi.dy.masa.malilib.render.RenderUtils.drawBlockBoundingBoxOutlinesBatchedLines(relPos, overlayColor, 0, bufferOverlayOutlines, matrices.peek());
-                    RenderUtils.drawBlockBoundingBoxOutlinesBatchedDebugLines(relPos, overlayColor, 0, lineWidth, bufferOverlayOutlines);
-                }
-
-                catch (Exception ignored) { }
-            }
+	        float lineWidth = (float) Math.max(2.5D, Configs.Visuals.SCHEMATIC_OVERLAY_OUTLINE_WIDTH.getDoubleValue());
+            this.getProfiler().popPush("render_batched_box");
+            fi.dy.masa.malilib.render.RenderUtils.drawBlockBoundingBoxOutlinesBatchedLines(relPos, net.minecraft.world.phys.Vec3.ZERO, overlayColor, 0, lineWidth, bufferOverlayOutlines);
 
             this.getProfiler().pop();
         }

@@ -127,11 +127,11 @@ public class LitematicaRenderer
 
             profiler.push("schematic_overlay");
 
-            if (!IrisCompat.isShadowPassActive())
-            {
-                // this.getCamera()
-                this.getWorldRenderer().renderBlockOverlays(camera, lineWidth, profiler);
-            }
+              if (!IrisCompat.isShadowPassActive())
+              {
+                  // this.getCamera()
+                  this.getWorldRenderer().renderBlockOverlays(camera, lineWidth, profiler);
+              }
 
             profiler.pop();
         }

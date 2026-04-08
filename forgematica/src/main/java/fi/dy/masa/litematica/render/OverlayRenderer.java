@@ -5,8 +5,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
+import org.apache.logging.log4j.Logger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -32,6 +34,7 @@ import fi.dy.masa.malilib.util.GuiUtils;
 import fi.dy.masa.malilib.util.WorldUtils;
 import fi.dy.masa.malilib.util.data.Color4f;
 import fi.dy.masa.malilib.util.game.BlockUtils;
+import fi.dy.masa.litematica.Litematica;
 import fi.dy.masa.litematica.compat.jade.JadeCompat;
 import fi.dy.masa.litematica.config.Configs;
 import fi.dy.masa.litematica.config.Hotkeys;
@@ -59,6 +62,7 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 public class OverlayRenderer
 {
     private static final OverlayRenderer INSTANCE = new OverlayRenderer();
+    private static final Logger LOGGER = Litematica.LOGGER;
 
     // https://stackoverflow.com/questions/470690/how-to-automatically-generate-n-distinct-colors
     public static final int[] KELLY_COLORS = {
@@ -99,6 +103,7 @@ public class OverlayRenderer
     private final Color4f colorAreaOrigin = new Color4f(1f, 0x90 / 255f, 0x10 / 255f);
 
     private long infoUpdateTime;
+    private long lastSchematicGridDebugLogTime;
     private final List<String> blockInfoLines = new ArrayList<>();
     private int blockInfoX;
     private int blockInfoY;
@@ -375,6 +380,90 @@ public class OverlayRenderer
         }
 
         profiler.pop();
+    }
+
+    public void renderNearbySchematicBlockGrid(ProfilerFiller profiler)
+    {
+        Level worldSchematic = SchematicWorldHandler.getSchematicWorld();
+        Level worldClient = this.mc.level;
+        Entity entity = fi.dy.masa.malilib.util.EntityUtils.getCameraEntity();
+
+        if (worldSchematic == null || worldClient == null || entity == null)
+        {
+            return;
+        }
+
+        profiler.push("render_schematic_block_grid");
+
+        RenderContext ctx = new RenderContext(() -> "litematica:nearby_schematic_block_grid", MaLiLibPipelines.DEBUG_LINES_MASA_SIMPLE_NO_DEPTH_NO_CULL);
+        BufferBuilder buffer = ctx.getBuilder();
+        Color4f color = new Color4f(0.35f, 0.85f, 1.0f, 0.90f);
+        float lineWidth = 2.25f;
+        int radiusXZ = 20;
+        int radiusY = 20;
+        int minX = BlockPos.containing(entity.getX(), entity.getY(), entity.getZ()).getX() - radiusXZ;
+        int maxX = minX + radiusXZ * 2;
+        int minY = BlockPos.containing(entity.getX(), entity.getY(), entity.getZ()).getY() - radiusY;
+        int maxY = minY + radiusY * 2;
+        int minZ = BlockPos.containing(entity.getX(), entity.getY(), entity.getZ()).getZ() - radiusXZ;
+        int maxZ = minZ + radiusXZ * 2;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int renderedBoxes = 0;
+        int loadedChunkHits = 0;
+
+        try
+        {
+            for (int y = minY; y <= maxY; ++y)
+            {
+                for (int z = minZ; z <= maxZ; ++z)
+                {
+                    int chunkZ = SectionPos.blockToSectionCoord(z);
+
+                    for (int x = minX; x <= maxX; ++x)
+                    {
+                        int chunkX = SectionPos.blockToSectionCoord(x);
+
+                        if (worldSchematic.getChunkSource().hasChunk(chunkX, chunkZ) == false)
+                        {
+                            continue;
+                        }
+
+                        ++loadedChunkHits;
+
+                        pos.set(x, y, z);
+                        BlockState schematicState = worldSchematic.getBlockState(pos);
+
+                        if (schematicState.isAir())
+                        {
+                            continue;
+                        }
+
+                        fi.dy.masa.malilib.render.RenderUtils.drawBlockBoundingBoxOutlinesBatchedLinesSimple(pos, color, 0.001, lineWidth, buffer);
+                        ++renderedBoxes;
+                    }
+                }
+            }
+
+            MeshData meshData = buffer.build();
+
+            if (meshData != null)
+            {
+                ctx.draw(meshData, false, true);
+                meshData.close();
+            }
+
+        }
+        catch (Exception ignored) { }
+        finally
+        {
+            try
+            {
+                ctx.close();
+            }
+            catch (Exception ignored) { }
+
+            profiler.pop();
+        }
     }
 
     private void renderSchematicMismatches(List<MismatchRenderPos> posList, @Nullable BlockPos lookPos,

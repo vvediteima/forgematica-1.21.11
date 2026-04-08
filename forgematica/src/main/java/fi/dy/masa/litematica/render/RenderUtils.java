@@ -325,6 +325,66 @@ public class RenderUtils
         }
     }
 
+    public static void drawBlockFaceEdgeStripsBatchedQuads(BlockPos pos, Vec3 cameraPos, Color4f color, float stripWidth, BufferBuilder buffer)
+    {
+        float x0 = (float) (pos.getX() - cameraPos.x);
+        float y0 = (float) (pos.getY() - cameraPos.y);
+        float z0 = (float) (pos.getZ() - cameraPos.z);
+        float x1 = x0 + 1f;
+        float y1 = y0 + 1f;
+        float z1 = z0 + 1f;
+        float w = Math.max(0.01f, Math.min(0.2f, stripWidth));
+
+        // Down
+        addQuad(buffer, x0, y0, z0, x1, y0, z0, x1, y0, z0 + w, x0, y0, z0 + w, color);
+        addQuad(buffer, x0, y0, z1 - w, x1, y0, z1 - w, x1, y0, z1, x0, y0, z1, color);
+        addQuad(buffer, x0, y0, z0 + w, x0 + w, y0, z0 + w, x0 + w, y0, z1 - w, x0, y0, z1 - w, color);
+        addQuad(buffer, x1 - w, y0, z0 + w, x1, y0, z0 + w, x1, y0, z1 - w, x1 - w, y0, z1 - w, color);
+
+        // Up
+        addQuad(buffer, x0, y1, z0, x1, y1, z0, x1, y1, z0 + w, x0, y1, z0 + w, color);
+        addQuad(buffer, x0, y1, z1 - w, x1, y1, z1 - w, x1, y1, z1, x0, y1, z1, color);
+        addQuad(buffer, x0, y1, z0 + w, x0 + w, y1, z0 + w, x0 + w, y1, z1 - w, x0, y1, z1 - w, color);
+        addQuad(buffer, x1 - w, y1, z0 + w, x1, y1, z0 + w, x1, y1, z1 - w, x1 - w, y1, z1 - w, color);
+
+        // North
+        addQuad(buffer, x0, y0, z0, x1, y0, z0, x1, y0 + w, z0, x0, y0 + w, z0, color);
+        addQuad(buffer, x0, y1 - w, z0, x1, y1 - w, z0, x1, y1, z0, x0, y1, z0, color);
+        addQuad(buffer, x0, y0 + w, z0, x0 + w, y0 + w, z0, x0 + w, y1 - w, z0, x0, y1 - w, z0, color);
+        addQuad(buffer, x1 - w, y0 + w, z0, x1, y0 + w, z0, x1, y1 - w, z0, x1 - w, y1 - w, z0, color);
+
+        // South
+        addQuad(buffer, x0, y0, z1, x1, y0, z1, x1, y0 + w, z1, x0, y0 + w, z1, color);
+        addQuad(buffer, x0, y1 - w, z1, x1, y1 - w, z1, x1, y1, z1, x0, y1, z1, color);
+        addQuad(buffer, x0, y0 + w, z1, x0 + w, y0 + w, z1, x0 + w, y1 - w, z1, x0, y1 - w, z1, color);
+        addQuad(buffer, x1 - w, y0 + w, z1, x1, y0 + w, z1, x1, y1 - w, z1, x1 - w, y1 - w, z1, color);
+
+        // West
+        addQuad(buffer, x0, y0, z0, x0, y0, z1, x0, y0 + w, z1, x0, y0 + w, z0, color);
+        addQuad(buffer, x0, y1 - w, z0, x0, y1 - w, z1, x0, y1, z1, x0, y1, z0, color);
+        addQuad(buffer, x0, y0 + w, z0, x0, y1 - w, z0, x0, y1 - w, z0 + w, x0, y0 + w, z0 + w, color);
+        addQuad(buffer, x0, y0 + w, z1 - w, x0, y1 - w, z1 - w, x0, y1 - w, z1, x0, y0 + w, z1, color);
+
+        // East
+        addQuad(buffer, x1, y0, z0, x1, y0, z1, x1, y0 + w, z1, x1, y0 + w, z0, color);
+        addQuad(buffer, x1, y1 - w, z0, x1, y1 - w, z1, x1, y1, z1, x1, y1, z0, color);
+        addQuad(buffer, x1, y0 + w, z0, x1, y1 - w, z0, x1, y1 - w, z0 + w, x1, y0 + w, z0 + w, color);
+        addQuad(buffer, x1, y0 + w, z1 - w, x1, y1 - w, z1 - w, x1, y1 - w, z1, x1, y0 + w, z1, color);
+    }
+
+    private static void addQuad(BufferBuilder buffer,
+                                float x1, float y1, float z1,
+                                float x2, float y2, float z2,
+                                float x3, float y3, float z3,
+                                float x4, float y4, float z4,
+                                Color4f color)
+    {
+        buffer.addVertex(x1, y1, z1).setColor(color.r, color.g, color.b, color.a);
+        buffer.addVertex(x2, y2, z2).setColor(color.r, color.g, color.b, color.a);
+        buffer.addVertex(x3, y3, z3).setColor(color.r, color.g, color.b, color.a);
+        buffer.addVertex(x4, y4, z4).setColor(color.r, color.g, color.b, color.a);
+    }
+
     /**
      * Assumes a BufferBuilder in GL_QUADS mode has been initialized
      */

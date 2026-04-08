@@ -13,9 +13,11 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.CrashReport;
@@ -68,12 +70,16 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 
 import fi.dy.masa.malilib.render.RenderUtils;
+import fi.dy.masa.malilib.render.RenderContext;
+import fi.dy.masa.malilib.render.MaLiLibPipelines;
 import fi.dy.masa.malilib.render.uniform.ChunkFixUniform;
 import fi.dy.masa.malilib.util.EntityUtils;
 import fi.dy.masa.malilib.util.LayerRange;
 import fi.dy.masa.malilib.util.MathUtils;
+import fi.dy.masa.malilib.util.data.Color4f;
 import fi.dy.masa.litematica.Litematica;
 import fi.dy.masa.litematica.Reference;
 import fi.dy.masa.litematica.config.Configs;
@@ -83,6 +89,7 @@ import fi.dy.masa.litematica.mixin.entity.IMixinEntity;
 import fi.dy.masa.litematica.mixin.render.IMixinGameRenderer;
 import fi.dy.masa.litematica.render.IWorldSchematicRenderer;
 import fi.dy.masa.litematica.render.schematic.blocks.FallbackBlocks;
+import fi.dy.masa.litematica.util.OverlayType;
 import fi.dy.masa.litematica.util.IAvatarInvoker;
 import fi.dy.masa.litematica.util.IEntityInvoker;
 import fi.dy.masa.litematica.util.IEntityRendererInvoker;
@@ -932,8 +939,156 @@ public class WorldRendererSchematic implements IWorldSchematicRenderer
     {
         //LOGGER.warn("[WorldRenderer] renderBlockOverlays()");
         this.profiler = profiler;
-        this.renderBlockOverlay(OverlayRenderType.OUTLINE, camera, lineWidth, profiler);
         this.renderBlockOverlay(OverlayRenderType.QUAD, camera, lineWidth, profiler);
+        this.renderMissingBlockGrid(camera, Math.max(lineWidth, 2.5f), profiler);
+    }
+
+    protected void renderMissingBlockGrid(Camera camera, float lineWidth, ProfilerFiller profiler)
+    {
+        if (this.world == null || this.mc.level == null)
+        {
+            return;
+        }
+
+        profiler.push("overlay_missing_grid");
+
+        Color4f base = Configs.Colors.SCHEMATIC_OVERLAY_COLOR_MISSING.getColor();
+        Color4f color = new Color4f(base.r, base.g, base.b, 0.9f);
+        Vec3 cameraPos = camera.position();
+        BlockPos cameraBlockPos = camera.blockPosition();
+        final int gridRadius = 3;
+        BlockState cameraSchematicState = this.world.getBlockState(cameraBlockPos);
+
+        if (cameraSchematicState.isAir())
+        {
+            profiler.pop();
+            return;
+        }
+
+        Set<BlockPos> connectedPositions = this.collectConnectedSchematicPositions(cameraBlockPos, cameraSchematicState, gridRadius);
+        RenderContext ctx = new RenderContext(() -> "litematica:schematic_missing_grid/lines", MaLiLibPipelines.DEBUG_LINES_MASA_SIMPLE_NO_DEPTH_NO_CULL);
+        BufferBuilder buffer = ctx.getBuilder();
+        Matrix4fStack matrix4fStack = RenderSystem.getModelViewStack();
+        Quaternionf inverseCameraRotation = new Quaternionf(camera.rotation()).conjugate();
+
+        try
+        {
+            matrix4fStack.pushMatrix();
+            matrix4fStack.rotate(inverseCameraRotation);
+
+            LayerRange layerRange = DataManager.getRenderLayerRange();
+            int minY = this.world.getMinY();
+            int maxY = this.world.getMaxY();
+
+            for (ChunkRendererSchematicVbo renderer : this.renderInfos)
+            {
+                ChunkPos chunkPos = renderer.getChunkPos();
+
+                if (chunkPos == null || !DataManager.getSchematicPlacementManager().checkIfChunkShouldRender(chunkPos.x, chunkPos.z))
+                {
+                    continue;
+                }
+
+                int baseX = chunkPos.x << 4;
+                int baseZ = chunkPos.z << 4;
+
+                for (int y = minY; y < maxY; ++y)
+                {
+                    for (int z = 0; z < 16; ++z)
+                    {
+                        for (int x = 0; x < 16; ++x)
+                        {
+                            int worldX = baseX + x;
+                            int worldZ = baseZ + z;
+
+                            if (!layerRange.isPositionWithinRange(worldX, y, worldZ))
+                            {
+                                continue;
+                            }
+
+                            BlockPos pos = new BlockPos(worldX, y, worldZ);
+                        if (Math.abs(pos.getX() - cameraBlockPos.getX()) > gridRadius ||
+                            Math.abs(pos.getY() - cameraBlockPos.getY()) > gridRadius ||
+                            Math.abs(pos.getZ() - cameraBlockPos.getZ()) > gridRadius)
+                        {
+                            continue;
+                        }
+
+                            if (!connectedPositions.contains(pos))
+                            {
+                                continue;
+                            }
+
+                            BlockState schematicState = this.world.getBlockState(pos);
+                            BlockState clientState = this.mc.level.getBlockState(pos);
+
+                            if (schematicState.isAir() || !clientState.isAir())
+                            {
+                                continue;
+                            }
+
+                            fi.dy.masa.malilib.render.RenderUtils.drawBlockBoundingBoxOutlinesBatchedLines(pos, cameraPos, color, 0.001, lineWidth, buffer);
+                        }
+                    }
+                }
+            }
+
+            MeshData meshData = buffer.build();
+
+            if (meshData != null)
+            {
+                ctx.draw(meshData, false, true);
+                meshData.close();
+            }
+        }
+        catch (Exception err)
+        {
+            LOGGER.error("renderMissingBlockGrid(): {}", err.getMessage());
+        }
+        finally
+        {
+            matrix4fStack.popMatrix();
+            try
+            {
+                ctx.close();
+            }
+            catch (Exception ignored) { }
+            profiler.pop();
+        }
+    }
+
+    protected Set<BlockPos> collectConnectedSchematicPositions(BlockPos origin, BlockState matchState, int radius)
+    {
+        Set<BlockPos> visited = new HashSet<>();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        visited.add(origin);
+        queue.add(origin);
+
+        while (!queue.isEmpty())
+        {
+            BlockPos current = queue.removeFirst();
+
+            for (Direction side : Direction.values())
+            {
+                BlockPos next = current.relative(side);
+
+                if (visited.contains(next) ||
+                    Math.abs(next.getX() - origin.getX()) > radius ||
+                    Math.abs(next.getY() - origin.getY()) > radius ||
+                    Math.abs(next.getZ() - origin.getZ()) > radius)
+                {
+                    continue;
+                }
+
+                if (this.world.getBlockState(next).equals(matchState))
+                {
+                    visited.add(next);
+                    queue.addLast(next);
+                }
+            }
+        }
+
+        return visited;
     }
 
     protected void renderBlockOverlay(OverlayRenderType type, Camera camera, float lineWidth, ProfilerFiller profiler)
@@ -948,7 +1103,7 @@ public class WorldRendererSchematic implements IWorldSchematicRenderer
         double z = cameraPos.z;
 
         boolean renderThrough = Configs.Visuals.SCHEMATIC_OVERLAY_RENDER_THROUGH.getBooleanValue() || Hotkeys.RENDER_OVERLAY_THROUGH_BLOCKS.getKeybind().isKeybindHeld();
-        RenderPipeline pipeline = renderThrough ? type.getRenderThrough() : type.getPipeline();
+        RenderPipeline pipeline = (type == OverlayRenderType.OUTLINE || renderThrough) ? type.getRenderThrough() : type.getPipeline();
 
         float[] offset = new float[]{0.3f, 0.0f, 0.6f};
 
@@ -977,7 +1132,12 @@ public class WorldRendererSchematic implements IWorldSchematicRenderer
                     }
 
                     matrix4fStack.pushMatrix();
-                    matrix4fStack.translate((float) (chunkOrigin.getX() - x), (float) (chunkOrigin.getY() - y), (float) (chunkOrigin.getZ() - z));
+
+                    if (type != OverlayRenderType.OUTLINE)
+                    {
+                        matrix4fStack.translate((float) (chunkOrigin.getX() - x), (float) (chunkOrigin.getY() - y), (float) (chunkOrigin.getZ() - z));
+                    }
+
                     this.drawOverlayInternal(pipeline, buffers, -1, offset, false, false);
                     matrix4fStack.popMatrix();
                 }
@@ -1111,7 +1271,15 @@ public class WorldRendererSchematic implements IWorldSchematicRenderer
                                                                  texture2, OptionalDouble.empty()))
             {
                 pass.setPipeline(pipeline);
+                ScissorState scissorState = RenderSystem.getScissorStateForRenderTypeDraws();
+
+                if (scissorState.enabled())
+                {
+                    pass.enableScissor(scissorState.x(), scissorState.y(), scissorState.width(), scissorState.height());
+                }
+
                 RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("ChunkFix", this.chunkFixUniform.getCurrentBuffer());
                 pass.setUniform("DynamicTransforms", gpuSlice);
                 pass.setVertexBuffer(0, buffers.getVertexBuffer());
                 pass.setIndexBuffer(indexBuffer, indexType);

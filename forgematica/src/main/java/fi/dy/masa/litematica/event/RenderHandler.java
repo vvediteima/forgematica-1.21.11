@@ -1,6 +1,7 @@
 package fi.dy.masa.litematica.event;
 
 import java.util.function.Supplier;
+import org.apache.logging.log4j.Logger;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderBuffers;
@@ -11,6 +12,7 @@ import fi.dy.masa.malilib.interfaces.IRenderer;
 import fi.dy.masa.malilib.render.GuiContext;
 import fi.dy.masa.malilib.util.GuiUtils;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import fi.dy.masa.litematica.Litematica;
 import fi.dy.masa.litematica.Reference;
 import fi.dy.masa.litematica.config.Configs;
 import fi.dy.masa.litematica.data.DataManager;
@@ -23,6 +25,9 @@ import fi.dy.masa.litematica.tool.ToolMode;
 
 public class RenderHandler implements IRenderer
 {
+    private static final Logger LOGGER = Litematica.LOGGER;
+    private long lastGridHookLogTime;
+
 //    @Override
 //    public void onRenderWorldPreWeather(Framebuffer fb, Matrix4f posMatrix, Matrix4f projMatrix, Frustum frustum, Camera camera, BufferBuilderStorage buffers, Profiler profiler)
 //    {
